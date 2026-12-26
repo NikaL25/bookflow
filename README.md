@@ -93,5 +93,5 @@ npm run build
 ## Documentation
 
 - Architecture & Diagrams: `docs/architecture/`, `docs/database/`
-- Security & API Reference: `docs/security/`, `docs/api/endpoint-reference.md`
+- Security & API Reference: `docs/security/`, `docs/api/endpoint-reference.md`, [Swagger API Testing Guide](docs/api/SWAGGER_API_TESTING_GUIDE.md)
 - Decisions & Engineering Log: `docs/decisions/architecture-decisions.md`, `docs/DEVELOPMENT_PROGRESS.md`, `docs/DEVELOPMENT_LOG.md`
