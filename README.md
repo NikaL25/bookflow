@@ -68,7 +68,7 @@ auth_db (PostgreSQL)   library_db (PG)    Redis 7 Cache
 
 ## Cloud Deployment (Render Blueprint + Neon PostgreSQL + Vercel)
 
-BookFlow includes a 100% free-tier [render.yaml](render.yaml) Blueprint for **Render** (`bookflow-nika-redis`, `bookflow-nika-auth`, `bookflow-nika-library-1`, `bookflow-nika-library-2`, `bookflow-nika-gateway`) paired with **Neon** PostgreSQL (`auth_db` + `library_db`) and **Vercel** for the React frontend (`frontend/vercel.json`, `frontend/.env.production`).
+BookFlow includes a 100% free-tier [render.yaml](render.yaml) Blueprint for **Render** (`bookflow-nika-auth`, `bookflow-nika-library-1`, `bookflow-nika-library-2`, `bookflow-nika-gateway`) paired with **Neon** PostgreSQL (`auth_db` + `library_db`) and **Vercel** for the React frontend (`frontend/vercel.json`, `frontend/.env.production`). It avoids provisioning a Render Key Value instance so it never collides with Render's 1-free-Key-Value-per-workspace quota (optional Redis can be attached anytime via `SPRING_DATA_REDIS_URL` + `LIBRARY_CACHE_ENABLED=true`).
 
 - **No secrets in Git**: All Neon database credentials and Base64-encoded RSA keys use `sync: false` in `render.yaml` and are entered securely in Render during Blueprint creation.
 - **Key isolation**: Only `bookflow-nika-auth` receives `JWT_PRIVATE_KEY_PEM`; `bookflow-nika-gateway` and both Library Service instances receive only `JWT_PUBLIC_KEY_PEM`.

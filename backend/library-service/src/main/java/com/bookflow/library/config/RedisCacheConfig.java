@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CachingConfigurer;
@@ -56,10 +57,15 @@ public class RedisCacheConfig implements CachingConfigurer {
     private final LibraryProperties libraryProperties;
 
     @Bean
-    public CacheManager cacheManager(RedisConnectionFactory connectionFactory) {
+    public CacheManager cacheManager(ObjectProvider<RedisConnectionFactory> connectionFactoryProvider) {
         LibraryProperties.Cache cfg = libraryProperties.getCache();
         if (!cfg.isEnabled()) {
             log.info("Redis caching is disabled via app.cache.enabled=false; using NoOpCacheManager");
+            return new NoOpCacheManager();
+        }
+        RedisConnectionFactory connectionFactory = connectionFactoryProvider.getIfAvailable();
+        if (connectionFactory == null) {
+            log.warn("RedisConnectionFactory is unavailable; falling back to NoOpCacheManager");
             return new NoOpCacheManager();
         }
 
