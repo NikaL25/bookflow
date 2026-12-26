@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/library_db}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+
+app:
+  diagnostics:
+    instance-header-enabled: true
+  jwt:
+    public-key-location: ${JWT_PUBLIC_KEY_LOCATION:file:../../infrastructure/keys/public.pem}
+  auth-service:
+    base-url: ${AUTH_SERVICE_INTERNAL_URL:http://localhost:8081}

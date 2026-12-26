@@ -1,0 +1,201 @@
+# ==============================================================================
+# BookFlow Render Blueprint (100% Free Tier — Neon PostgreSQL + Render Services)
+# Workspace: Nika's workspace (tea-d322sn0dl3ps73fok410)
+# Region: frankfurt (co-located with Neon aws-eu-central-1)
+#
+# Security:
+#   - No secrets or private keys are stored in this file (`sync: false`).
+#   - Only `bookflow-nika-auth` receives `JWT_PRIVATE_KEY_PEM`.
+#   - Gateway and Library Service instances receive ONLY `JWT_PUBLIC_KEY_PEM`.
+#   - Unified Swagger UI is served at:
+#       https://bookflow-nika-gateway.onrender.com/swagger-ui.html
+# ==============================================================================
+
+services:
+  # 1. Free Render Key Value (Redis/Valkey) shared cache for both Library instances
+  - type: keyvalue
+    name: bookflow-nika-redis
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  # 2. Auth Service (RS256 signer + user identity -> Neon auth_db)
+  - type: web
+    name: bookflow-nika-auth
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/auth-service/Dockerfile
+    dockerContext: ./backend/auth-service
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "0"
+      - key: SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT
+        value: "60000"
+      - key: SPRING_DATASOURCE_HIKARI_MAX_LIFETIME
+        value: "300000"
+      - key: SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT
+        value: "20000"
+      - key: JWT_ISSUER
+        value: bookflow-auth-service
+      - key: JWT_PRIVATE_KEY_PEM
+        sync: false
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false
+      - key: JWT_ACCESS_EXPIRATION_SECONDS
+        value: "900"
+      - key: JWT_REFRESH_EXPIRATION_SECONDS
+        value: "604800"
+      - key: APP_COOKIE_SECURE
+        value: "true"
+      - key: APP_COOKIE_SAME_SITE
+        value: None
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://bookflow-nika-gateway.onrender.com,http://localhost:5173,http://localhost:3000
+      - key: CORS_ALLOWED_ORIGIN_PATTERNS
+        value: https://*.vercel.app
+      - key: APP_SEED_DEMO_USERS
+        value: "false"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xmx240m -Xms64m -XX:+UseSerialGC -Duser.timezone=UTC"
+
+  # 3. Library Service Instance 1 (Catalog, FIFO Reservations, Loans -> Neon library_db + Redis)
+  - type: web
+    name: bookflow-nika-library-1
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/library-service/Dockerfile
+    dockerContext: ./backend/library-service
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: APP_INSTANCE_ID
+        value: library-service-1
+      - key: APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED
+        value: "true"
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "0"
+      - key: SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT
+        value: "60000"
+      - key: SPRING_DATASOURCE_HIKARI_MAX_LIFETIME
+        value: "300000"
+      - key: SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT
+        value: "20000"
+      - key: SPRING_DATA_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: bookflow-nika-redis
+          property: connectionString
+      - key: JWT_ISSUER
+        value: bookflow-auth-service
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false
+      - key: AUTH_SERVICE_INTERNAL_URL
+        value: https://bookflow-nika-auth.onrender.com
+      - key: AUTH_SERVICE_CONNECT_TIMEOUT_MS
+        value: "10000"
+      - key: AUTH_SERVICE_READ_TIMEOUT_MS
+        value: "30000"
+      - key: LIBRARY_CACHE_ENABLED
+        value: "true"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xmx240m -Xms64m -XX:+UseSerialGC -Duser.timezone=UTC"
+
+  # 4. Library Service Instance 2 (Load-balanced peer sharing Neon library_db + Redis)
+  - type: web
+    name: bookflow-nika-library-2
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/library-service/Dockerfile
+    dockerContext: ./backend/library-service
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: APP_INSTANCE_ID
+        value: library-service-2
+      - key: APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED
+        value: "true"
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "0"
+      - key: SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT
+        value: "60000"
+      - key: SPRING_DATASOURCE_HIKARI_MAX_LIFETIME
+        value: "300000"
+      - key: SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT
+        value: "20000"
+      - key: SPRING_DATA_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: bookflow-nika-redis
+          property: connectionString
+      - key: JWT_ISSUER
+        value: bookflow-auth-service
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false
+      - key: AUTH_SERVICE_INTERNAL_URL
+        value: https://bookflow-nika-auth.onrender.com
+      - key: AUTH_SERVICE_CONNECT_TIMEOUT_MS
+        value: "10000"
+      - key: AUTH_SERVICE_READ_TIMEOUT_MS
+        value: "30000"
+      - key: LIBRARY_CACHE_ENABLED
+        value: "true"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xmx240m -Xms64m -XX:+UseSerialGC -Duser.timezone=UTC"
+
+  # 5. Public API Gateway + Unified Swagger UI (/swagger-ui.html)
+  - type: web
+    name: bookflow-nika-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/api-gateway/Dockerfile
+    dockerContext: ./backend/api-gateway
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: AUTH_SERVICE_URI
+        value: https://bookflow-nika-auth.onrender.com
+      - key: LIBRARY_SERVICE_1_URI
+        value: https://bookflow-nika-library-1.onrender.com
+      - key: LIBRARY_SERVICE_2_URI
+        value: https://bookflow-nika-library-2.onrender.com
+      - key: GATEWAY_CONNECT_TIMEOUT_MS
+        value: "20000"
+      - key: GATEWAY_RESPONSE_TIMEOUT
+        value: 90s
+      - key: JWT_ISSUER
+        value: bookflow-auth-service
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://bookflow-nika-gateway.onrender.com,http://localhost:5173,http://localhost:3000
+      - key: CORS_ALLOWED_ORIGIN_PATTERNS
+        value: https://*.vercel.app
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xmx240m -Xms64m -XX:+UseSerialGC -Duser.timezone=UTC"

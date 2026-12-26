@@ -1,0 +1,273 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bookflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD is required}
+      POSTGRES_DB: postgres
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_user}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is required}
+      LIBRARY_DB_NAME: ${LIBRARY_DB_NAME:-library_db}
+      LIBRARY_DB_USER: ${LIBRARY_DB_USER:-library_user}
+      LIBRARY_DB_PASSWORD: ${LIBRARY_DB_PASSWORD:?LIBRARY_DB_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    expose:
+      - "5432"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${AUTH_DB_NAME} && pg_isready -U $${POSTGRES_USER} -d $${LIBRARY_DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: bookflow-redis
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    volumes:
+      - redis_data:/data
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    expose:
+      - "6379"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  auth-service:
+    build:
+      context: ./backend/auth-service
+      dockerfile: Dockerfile
+    container_name: bookflow-auth-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: ${AUTH_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/auth_db}
+      SPRING_DATASOURCE_USERNAME: ${AUTH_DB_USER:-auth_user}
+      SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD}
+      JWT_ISSUER: ${JWT_ISSUER:-bookflow-auth-service}
+      JWT_PRIVATE_KEY_LOCATION: file:/run/keys/private.pem
+      JWT_PUBLIC_KEY_LOCATION: file:/run/keys/public.pem
+      JWT_ACCESS_EXPIRATION_SECONDS: ${JWT_ACCESS_EXPIRATION_SECONDS:-900}
+      JWT_REFRESH_EXPIRATION_SECONDS: ${JWT_REFRESH_EXPIRATION_SECONDS:-604800}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
+      APP_COOKIE_SAME_SITE: ${APP_COOKIE_SAME_SITE:-Lax}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000}
+      APP_SEED_DEMO_USERS: ${APP_SEED_DEMO_USERS:-true}
+      DEMO_ADMIN_EMAIL: ${DEMO_ADMIN_EMAIL:-admin@bookflow.local}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-reader@bookflow.local}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -Duser.timezone=UTC"
+    volumes:
+      - ./infrastructure/keys/private.pem:/run/keys/private.pem:ro
+      - ./infrastructure/keys/public.pem:/run/keys/public.pem:ro
+    expose:
+      - "8081"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  library-service-1:
+    build:
+      context: ./backend/library-service
+      dockerfile: Dockerfile
+    container_name: bookflow-library-service-1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      APP_INSTANCE_ID: library-service-1
+      APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED: ${APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED:-true}
+      SPRING_DATASOURCE_URL: ${LIBRARY_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/library_db}
+      SPRING_DATASOURCE_USERNAME: ${LIBRARY_DB_USER:-library_user}
+      SPRING_DATASOURCE_PASSWORD: ${LIBRARY_DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: ${REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_ISSUER: ${JWT_ISSUER:-bookflow-auth-service}
+      JWT_PUBLIC_KEY_LOCATION: file:/run/keys/public.pem
+      AUTH_SERVICE_INTERNAL_URL: http://auth-service:8081
+      LIBRARY_PICKUP_WINDOW_HOURS: ${LIBRARY_PICKUP_WINDOW_HOURS:-48}
+      LIBRARY_DEFAULT_LOAN_DAYS: ${LIBRARY_DEFAULT_LOAN_DAYS:-14}
+      LIBRARY_MAX_ACTIVE_RESERVATIONS: ${LIBRARY_MAX_ACTIVE_RESERVATIONS:-3}
+      LIBRARY_MAX_RENEWALS: ${LIBRARY_MAX_RENEWALS:-2}
+      LIBRARY_RENEWAL_EXTENSION_DAYS: ${LIBRARY_RENEWAL_EXTENSION_DAYS:-7}
+      LIBRARY_LOAN_SCHEDULER_ENABLED: ${LIBRARY_LOAN_SCHEDULER_ENABLED:-true}
+      LIBRARY_OVERDUE_CHECK_INTERVAL_MS: ${LIBRARY_OVERDUE_CHECK_INTERVAL_MS:-60000}
+      LIBRARY_RESERVATION_SCHEDULER_ENABLED: ${LIBRARY_RESERVATION_SCHEDULER_ENABLED:-true}
+      LIBRARY_RESERVATION_EXPIRATION_INTERVAL_MS: ${LIBRARY_RESERVATION_EXPIRATION_INTERVAL_MS:-60000}
+      LIBRARY_CACHE_ENABLED: ${LIBRARY_CACHE_ENABLED:-true}
+      LIBRARY_CACHE_DEFAULT_TTL_SECONDS: ${LIBRARY_CACHE_DEFAULT_TTL_SECONDS:-300}
+      LIBRARY_CACHE_BOOK_TTL_SECONDS: ${LIBRARY_CACHE_BOOK_TTL_SECONDS:-300}
+      LIBRARY_CACHE_SEARCH_TTL_SECONDS: ${LIBRARY_CACHE_SEARCH_TTL_SECONDS:-120}
+      LIBRARY_CACHE_AUTHOR_TTL_SECONDS: ${LIBRARY_CACHE_AUTHOR_TTL_SECONDS:-900}
+      LIBRARY_CACHE_CATEGORY_TTL_SECONDS: ${LIBRARY_CACHE_CATEGORY_TTL_SECONDS:-1800}
+      LIBRARY_CACHE_AVAILABILITY_TTL_SECONDS: ${LIBRARY_CACHE_AVAILABILITY_TTL_SECONDS:-45}
+      APP_SEED_DEMO_CATALOG: ${APP_SEED_DEMO_CATALOG:-true}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -Duser.timezone=UTC"
+    volumes:
+      - ./infrastructure/keys/public.pem:/run/keys/public.pem:ro
+    expose:
+      - "8082"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  library-service-2:
+    build:
+      context: ./backend/library-service
+      dockerfile: Dockerfile
+    container_name: bookflow-library-service-2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      library-service-1:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      APP_INSTANCE_ID: library-service-2
+      APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED: ${APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED:-true}
+      SPRING_DATASOURCE_URL: ${LIBRARY_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/library_db}
+      SPRING_DATASOURCE_USERNAME: ${LIBRARY_DB_USER:-library_user}
+      SPRING_DATASOURCE_PASSWORD: ${LIBRARY_DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: ${REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_ISSUER: ${JWT_ISSUER:-bookflow-auth-service}
+      JWT_PUBLIC_KEY_LOCATION: file:/run/keys/public.pem
+      AUTH_SERVICE_INTERNAL_URL: http://auth-service:8081
+      LIBRARY_PICKUP_WINDOW_HOURS: ${LIBRARY_PICKUP_WINDOW_HOURS:-48}
+      LIBRARY_DEFAULT_LOAN_DAYS: ${LIBRARY_DEFAULT_LOAN_DAYS:-14}
+      LIBRARY_MAX_ACTIVE_RESERVATIONS: ${LIBRARY_MAX_ACTIVE_RESERVATIONS:-3}
+      LIBRARY_MAX_RENEWALS: ${LIBRARY_MAX_RENEWALS:-2}
+      LIBRARY_RENEWAL_EXTENSION_DAYS: ${LIBRARY_RENEWAL_EXTENSION_DAYS:-7}
+      LIBRARY_LOAN_SCHEDULER_ENABLED: ${LIBRARY_LOAN_SCHEDULER_ENABLED:-true}
+      LIBRARY_OVERDUE_CHECK_INTERVAL_MS: ${LIBRARY_OVERDUE_CHECK_INTERVAL_MS:-60000}
+      LIBRARY_RESERVATION_SCHEDULER_ENABLED: ${LIBRARY_RESERVATION_SCHEDULER_ENABLED:-true}
+      LIBRARY_RESERVATION_EXPIRATION_INTERVAL_MS: ${LIBRARY_RESERVATION_EXPIRATION_INTERVAL_MS:-60000}
+      LIBRARY_CACHE_ENABLED: ${LIBRARY_CACHE_ENABLED:-true}
+      LIBRARY_CACHE_DEFAULT_TTL_SECONDS: ${LIBRARY_CACHE_DEFAULT_TTL_SECONDS:-300}
+      LIBRARY_CACHE_BOOK_TTL_SECONDS: ${LIBRARY_CACHE_BOOK_TTL_SECONDS:-300}
+      LIBRARY_CACHE_SEARCH_TTL_SECONDS: ${LIBRARY_CACHE_SEARCH_TTL_SECONDS:-120}
+      LIBRARY_CACHE_AUTHOR_TTL_SECONDS: ${LIBRARY_CACHE_AUTHOR_TTL_SECONDS:-900}
+      LIBRARY_CACHE_CATEGORY_TTL_SECONDS: ${LIBRARY_CACHE_CATEGORY_TTL_SECONDS:-1800}
+      LIBRARY_CACHE_AVAILABILITY_TTL_SECONDS: ${LIBRARY_CACHE_AVAILABILITY_TTL_SECONDS:-45}
+      APP_SEED_DEMO_CATALOG: "false"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -Duser.timezone=UTC"
+    volumes:
+      - ./infrastructure/keys/public.pem:/run/keys/public.pem:ro
+    expose:
+      - "8082"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  api-gateway:
+    build:
+      context: ./backend/api-gateway
+      dockerfile: Dockerfile
+    container_name: bookflow-api-gateway
+    restart: unless-stopped
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      library-service-1:
+        condition: service_healthy
+      library-service-2:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      AUTH_SERVICE_URI: http://auth-service:8081
+      LIBRARY_SERVICE_1_URI: http://library-service-1:8082
+      LIBRARY_SERVICE_2_URI: http://library-service-2:8082
+      JWT_ISSUER: ${JWT_ISSUER:-bookflow-auth-service}
+      JWT_PUBLIC_KEY_LOCATION: file:/run/keys/public.pem
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -Duser.timezone=UTC"
+    volumes:
+      - ./infrastructure/keys/public.pem:/run/keys/public.pem:ro
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:${GATEWAY_PORT:-8080}
+    container_name: bookflow-frontend
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      - bookflow-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  bookflow-network:
+    driver: bridge
+    name: bookflow-network
+
+volumes:
+  postgres_data:
+    name: bookflow_postgres_data
+  redis_data:
+    name: bookflow_redis_data

@@ -1,0 +1,28 @@
+package com.bookflow.library.common;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import java.util.List;
+import java.util.Set;
+
+public final class PaginationUtils {
+
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private PaginationUtils() {
+    }
+
+    public static Pageable sanitize(Pageable pageable, Set<String> allowedSortFields, Sort defaultSort) {
+        int safePage = Math.max(pageable.getPageNumber(), 0);
+        int safeSize = Math.min(Math.max(pageable.getPageSize(), 1), MAX_PAGE_SIZE);
+
+        List<Sort.Order> safeOrders = pageable.getSort().stream()
+                .filter(order -> allowedSortFields.contains(order.getProperty()))
+                .toList();
+
+        Sort effectiveSort = safeOrders.isEmpty() ? defaultSort : Sort.by(safeOrders);
+        return PageRequest.of(safePage, safeSize, effectiveSort);
+    }
+}

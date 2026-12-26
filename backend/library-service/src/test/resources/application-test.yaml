@@ -1,0 +1,17 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+app:
+  instance-id: library-service-test
+  diagnostics:
+    instance-header-enabled: true
+  reservation:
+    scheduler-enabled: false
+  loan:
+    scheduler-enabled: false
+  seed:
+    demo-catalog: false

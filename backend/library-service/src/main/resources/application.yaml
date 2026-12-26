@@ -1,0 +1,95 @@
+server:
+  port: ${PORT:${SERVER_PORT:8082}}
+
+spring:
+  application:
+    name: library-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/library_db}
+    username: ${SPRING_DATASOURCE_USERNAME:library_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    hikari:
+      maximum-pool-size: 15
+      minimum-idle: 2
+      connection-timeout: 10000
+      initialization-fail-timeout: 30000
+      idle-timeout: 300000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    connect-retries: 10
+    connect-retries-interval: 3
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:redis}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      timeout: 3s
+      connect-timeout: 3s
+  cache:
+    type: redis
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  health:
+    db:
+      enabled: true
+    redis:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  instance-id: ${APP_INSTANCE_ID:library-service-local}
+  diagnostics:
+    instance-header-enabled: ${APP_DIAGNOSTICS_INSTANCE_HEADER_ENABLED:false}
+  jwt:
+    issuer: ${JWT_ISSUER:bookflow-auth-service}
+    public-key-location: ${JWT_PUBLIC_KEY_LOCATION:file:../../infrastructure/keys/public.pem}
+    public-key-pem: ${JWT_PUBLIC_KEY_PEM:}
+  auth-service:
+    base-url: ${AUTH_SERVICE_INTERNAL_URL:http://auth-service:8081}
+    connect-timeout-ms: ${AUTH_SERVICE_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${AUTH_SERVICE_READ_TIMEOUT_MS:5000}
+  library:
+    pickup-window-hours: ${LIBRARY_PICKUP_WINDOW_HOURS:48}
+    default-loan-days: ${LIBRARY_DEFAULT_LOAN_DAYS:14}
+    max-active-reservations: ${LIBRARY_MAX_ACTIVE_RESERVATIONS:3}
+  loan:
+    max-renewals: ${LIBRARY_MAX_RENEWALS:2}
+    renewal-extension-days: ${LIBRARY_RENEWAL_EXTENSION_DAYS:7}
+    scheduler-enabled: ${LIBRARY_LOAN_SCHEDULER_ENABLED:true}
+    overdue-check-interval-ms: ${LIBRARY_OVERDUE_CHECK_INTERVAL_MS:60000}
+    overdue-batch-size: ${LIBRARY_OVERDUE_BATCH_SIZE:100}
+  reservation:
+    scheduler-enabled: ${LIBRARY_RESERVATION_SCHEDULER_ENABLED:true}
+    expiration-check-interval-ms: ${LIBRARY_RESERVATION_EXPIRATION_INTERVAL_MS:60000}
+  cache:
+    enabled: ${LIBRARY_CACHE_ENABLED:true}
+    default-ttl-seconds: ${LIBRARY_CACHE_DEFAULT_TTL_SECONDS:300}
+    book-details-ttl-seconds: ${LIBRARY_CACHE_BOOK_TTL_SECONDS:300}
+    book-catalog-ttl-seconds: ${LIBRARY_CACHE_SEARCH_TTL_SECONDS:120}
+    authors-ttl-seconds: ${LIBRARY_CACHE_AUTHOR_TTL_SECONDS:900}
+    categories-ttl-seconds: ${LIBRARY_CACHE_CATEGORY_TTL_SECONDS:1800}
+    availability-ttl-seconds: ${LIBRARY_CACHE_AVAILABILITY_TTL_SECONDS:45}
+  seed:
+    demo-catalog: ${APP_SEED_DEMO_CATALOG:false}
